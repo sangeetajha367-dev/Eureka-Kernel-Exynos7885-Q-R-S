@@ -31,11 +31,13 @@ jobs:
 
       - name: Clone Proton Clang 13
         run: |
-          git clone --depth=1 https://github.com toolchain
+          GH="https://github.com"
+          git clone --depth=1 "${GH}/kdrag0n/proton-clang.git" toolchain
 
       - name: Add RTL8188FU driver with monitor mode
         run: |
-          git clone --depth=1 https://github.com drivers/net/wireless/rtl8188fu
+          GH="https://github.com"
+          git clone --depth=1 "${GH}/kelebek333/rtl8188fu.git" drivers/net/wireless/rtl8188fu
           rm -rf drivers/net/wireless/rtl8188fu/.git
           sed -i 's/^CONFIG_WIFI_MONITOR\s*=.*/CONFIG_WIFI_MONITOR = y/' drivers/net/wireless/rtl8188fu/Makefile
           sed -i 's/^CONFIG_POWER_SAVING\s*=.*/CONFIG_POWER_SAVING = n/' drivers/net/wireless/rtl8188fu/Makefile
