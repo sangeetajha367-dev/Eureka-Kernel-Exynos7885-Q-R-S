@@ -1,0 +1,7 @@
+    - name: Clone Proton Clang 13
+     run: |
+       git clone --depth=1 https://github.com toolchain
+
+   - name: Add RTL8188FU driver with monitor mode
+     run: |
+       git clone --depth=1 https://github.com drivers/net/wireless/rtl8188fu
