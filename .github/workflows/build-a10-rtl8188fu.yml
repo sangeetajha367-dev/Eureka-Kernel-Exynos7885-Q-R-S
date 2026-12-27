@@ -1,7 +1,73 @@
-    - name: Clone Proton Clang 13
-     run: |
-       git clone --depth=1 https://github.com toolchain
+name: Build Eureka R15.1 A10 RTL8188FU
 
-   - name: Add RTL8188FU driver with monitor mode
-     run: |
-       git clone --depth=1 https://github.com drivers/net/wireless/rtl8188fu
+on:
+  workflow_dispatch:
+    inputs:
+      android_ver:
+        description: "ROM Android version (10=q, 11=r, 12=s)"
+        required: true
+        default: "11"
+        type: choice
+        options:
+          - "10"
+          - "11"
+          - "12"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential cpio curl flex git kmod libelf-dev libncurses5-dev libssl-dev python3 rsync unzip zip
+
+      - name: Checkout Eureka R15-Nethunter
+        uses: actions/checkout@v4
+        with:
+          ref: R15-Nethunter
+          fetch-depth: 1
+
+      - name: Clone Proton Clang 13
+        run: |
+          git clone --depth=1 https://github.com toolchain
+
+      - name: Add RTL8188FU driver with monitor mode
+        run: |
+          git clone --depth=1 https://github.com drivers/net/wireless/rtl8188fu
+          rm -rf drivers/net/wireless/rtl8188fu/.git
+          sed -i 's/^CONFIG_WIFI_MONITOR\s*=.*/CONFIG_WIFI_MONITOR = y/' drivers/net/wireless/rtl8188fu/Makefile
+          sed -i 's/^CONFIG_POWER_SAVING\s*=.*/CONFIG_POWER_SAVING = n/' drivers/net/wireless/rtl8188fu/Makefile
+          sed -i 's/^CONFIG_USB_AUTOSUSPEND\s*=.*/CONFIG_USB_AUTOSUSPEND = n/' drivers/net/wireless/rtl8188fu/Makefile
+          sed -i 's/^CONFIG_PLATFORM_I386_PC\s*=.*/CONFIG_PLATFORM_I386_PC = n/' drivers/net/wireless/rtl8188fu/Makefile
+          grep -q 'rtl8188fu/Kconfig' drivers/net/wireless/Kconfig || sed -i '/^endmenu/i source "drivers/net/wireless/rtl8188fu/Kconfig"' drivers/net/wireless/Kconfig
+          grep -q 'rtl8188fu/' drivers/net/wireless/Makefile || echo 'obj-$(CONFIG_RTL8188FU) += rtl8188fu/' >> drivers/net/wireless/Makefile
+          printf "\nCONFIG_CFG80211=y\nCONFIG_CFG80211_WEXT=y\nCONFIG_MAC80211=y\nCONFIG_RFKILL=y\nCONFIG_USB_SUPPORT=y\nCONFIG_FW_LOADER=y\nCONFIG_RTL8188FU=y\n" >> arch/arm64/configs/exynos7885-a10_defconfig
+
+      - name: Compile kernel for Galaxy A10
+        run: |
+          VER="${{ github.event.inputs.android_ver }}"
+          case "$VER" in
+            10) MAJOR="q" ;;
+            11) MAJOR="r" ;;
+            12) MAJOR="s" ;;
+          esac
+          export PLATFORM_VERSION="$VER"
+          export ANDROID_MAJOR_VERSION="$MAJOR"
+          export ANDROID_VERSION="${VER}0000"
+          export PATH="$PWD/toolchain/bin:$PATH"
+          make O=out ARCH=arm64 exynos7885-a10_defconfig
+          make -j$(nproc) O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Package output files
+        run: |
+          mkdir -p artifact
+          cp out/arch/arm64/boot/Image* artifact/
+          cp drivers/net/wireless/rtl8188fu/firmware/rtl8188fufw.bin artifact/ || true
+
+      - name: Upload compiled kernel and firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: a10-r15.1-rtl8188fu
+          path: artifact/
