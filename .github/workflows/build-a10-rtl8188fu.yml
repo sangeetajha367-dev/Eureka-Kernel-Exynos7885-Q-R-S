@@ -34,17 +34,13 @@ jobs:
           GH="https://github.com"
           git clone --depth=1 "${GH}/kdrag0n/proton-clang.git" toolchain
 
-      - name: Add RTL8188FU driver with monitor mode
+      - name: Enable monitor mode on built-in RTL8188FU driver
         run: |
-          GH="https://github.com"
-          git clone --depth=1 "${GH}/kelebek333/rtl8188fu.git" drivers/net/wireless/rtl8188fu
-          rm -rf drivers/net/wireless/rtl8188fu/.git
-          sed -i 's/^CONFIG_WIFI_MONITOR\s*=.*/CONFIG_WIFI_MONITOR = y/' drivers/net/wireless/rtl8188fu/Makefile
-          sed -i 's/^CONFIG_POWER_SAVING\s*=.*/CONFIG_POWER_SAVING = n/' drivers/net/wireless/rtl8188fu/Makefile
-          sed -i 's/^CONFIG_USB_AUTOSUSPEND\s*=.*/CONFIG_USB_AUTOSUSPEND = n/' drivers/net/wireless/rtl8188fu/Makefile
-          sed -i 's/^CONFIG_PLATFORM_I386_PC\s*=.*/CONFIG_PLATFORM_I386_PC = n/' drivers/net/wireless/rtl8188fu/Makefile
-          grep -q 'rtl8188fu/Kconfig' drivers/net/wireless/Kconfig || sed -i '/^endmenu/i source "drivers/net/wireless/rtl8188fu/Kconfig"' drivers/net/wireless/Kconfig
-          grep -q 'rtl8188fu/' drivers/net/wireless/Makefile || echo 'obj-$(CONFIG_RTL8188FU) += rtl8188fu/' >> drivers/net/wireless/Makefile
+          MK="drivers/staging/rtl8188fu/Makefile"
+          sed -i 's/^CONFIG_WIFI_MONITOR\s*=.*/CONFIG_WIFI_MONITOR = y/' "$MK"
+          grep -q '^CONFIG_WIFI_MONITOR' "$MK" || echo 'CONFIG_WIFI_MONITOR = y' >> "$MK"
+          sed -i 's/^CONFIG_POWER_SAVING\s*=.*/CONFIG_POWER_SAVING = n/' "$MK"
+          sed -i 's/^CONFIG_USB_AUTOSUSPEND\s*=.*/CONFIG_USB_AUTOSUSPEND = n/' "$MK"
           printf "\nCONFIG_CFG80211=y\nCONFIG_CFG80211_WEXT=y\nCONFIG_MAC80211=y\nCONFIG_RFKILL=y\nCONFIG_USB_SUPPORT=y\nCONFIG_FW_LOADER=y\nCONFIG_RTL8188FU=y\n" >> arch/arm64/configs/exynos7885-a10_defconfig
 
       - name: Compile kernel for Galaxy A10
@@ -60,13 +56,16 @@ jobs:
           export ANDROID_VERSION="${VER}0000"
           export PATH="$PWD/toolchain/bin:$PATH"
           make O=out ARCH=arm64 exynos7885-a10_defconfig
-          make -j$(nproc) O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          if ! make -j$(nproc) O=out ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- 2>&1 | tee build.log; then
+            grep -n "error:" build.log | tail -n 30
+            exit 1
+          fi
 
       - name: Package output files
         run: |
           mkdir -p artifact
           cp out/arch/arm64/boot/Image* artifact/
-          cp drivers/net/wireless/rtl8188fu/firmware/rtl8188fufw.bin artifact/ || true
+          find drivers/staging/rtl8188fu firmware -name "*8188*" -exec cp {} artifact/ \; 2>/dev/null || true
 
       - name: Upload compiled kernel and firmware
         uses: actions/upload-artifact@v4
